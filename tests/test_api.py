@@ -60,3 +60,17 @@ def test_invalid_pagination_is_rejected(tmp_path, monkeypatch):
     client = client_for(tmp_path, monkeypatch)
     assert client.get("/jobs?limit=0").status_code == 422
     assert client.get("/jobs?limit=201").status_code == 422
+
+
+def test_evidence_integrity_endpoint(tmp_path, monkeypatch):
+    client = client_for(tmp_path, monkeypatch)
+    job_id = create_job(client)
+    response = client.post(f"/jobs/{job_id}/evidence", json={
+        "kind": "pytest", "passed": True, "summary": "All tests passed",
+        "revision": "abc123",
+    })
+    assert response.status_code == 200
+    check = client.get(f"/jobs/{job_id}/evidence/verify")
+    assert check.status_code == 200
+    assert check.json()["valid"] is True
+    assert check.json()["checked"] == 1
