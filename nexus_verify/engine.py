@@ -20,11 +20,19 @@ class Status(str, Enum):
     NEEDS_REVIEW = "NEEDS_REVIEW"
 
 
+TERMINAL_STATUSES = {
+    Status.ACCEPTED,
+    Status.REJECTED,
+    Status.BLOCKED,
+    Status.TIMED_OUT,
+    Status.NEEDS_REVIEW,
+}
+
 ALLOWED_TRANSITIONS = {
     Status.PROPOSED: {Status.VALIDATING, Status.BLOCKED},
     Status.VALIDATING: {Status.EXECUTING_TESTS, Status.REJECTED, Status.BLOCKED, Status.TIMED_OUT, Status.NEEDS_REVIEW},
     Status.EXECUTING_TESTS: {Status.VERIFYING, Status.REJECTED, Status.BLOCKED, Status.TIMED_OUT, Status.NEEDS_REVIEW},
-    Status.VERIFYING: {Status.ACCEPTED, Status.REJECTED, Status.NEEDS_REVIEW, Status.BLOCKED},
+    Status.VERIFYING: {Status.NEEDS_REVIEW, Status.BLOCKED},
 }
 
 
@@ -54,8 +62,10 @@ class InvalidTransition(ValueError):
     pass
 
 
-def transition(job: VerificationJob, target: Status, reason: str = "") -> VerificationJob:
-    if target not in ALLOWED_TRANSITIONS.get(job.status, set()):
+def _apply_transition(job: VerificationJob, target: Status, reason: str = "") -> VerificationJob:
+    if target not in ALLOWED_TRANSITIONS.get(job.status, set()) and not (
+        job.status is Status.VERIFYING and target in {Status.ACCEPTED, Status.REJECTED}
+    ):
         raise InvalidTransition(f"Cannot transition {job.status.value} -> {target.value}")
     previous = job.status
     job.status = target
@@ -65,8 +75,19 @@ def transition(job: VerificationJob, target: Status, reason: str = "") -> Verifi
     return job
 
 
+def transition(job: VerificationJob, target: Status, reason: str = "") -> VerificationJob:
+    """Apply a non-finalizing transition; final outcomes must go through finalize()."""
+    if target in {Status.ACCEPTED, Status.REJECTED}:
+        raise InvalidTransition("ACCEPTED and REJECTED can only be set by finalize()")
+    if job.status in TERMINAL_STATUSES:
+        raise InvalidTransition(f"Job is terminal ({job.status.value}); no further transitions are allowed")
+    return _apply_transition(job, target, reason)
+
+
 def record_evidence(job: VerificationJob, kind: str, passed: bool,
                     summary: str, revision: str) -> None:
+    if job.status in TERMINAL_STATUSES:
+        raise InvalidTransition(f"Cannot add evidence to a terminal job ({job.status.value})")
     item = {
         "kind": kind, "passed": passed, "summary": summary,
         "revision": revision, "recorded_at": utc_now(),
@@ -76,6 +97,8 @@ def record_evidence(job: VerificationJob, kind: str, passed: bool,
 
 
 def finalize(job: VerificationJob) -> VerificationJob:
+    if job.status is not Status.VERIFYING:
+        raise InvalidTransition("A job must be in VERIFYING before it can be finalized")
     matching = [item for item in job.evidence if item["revision"] == job.revision]
     if not matching:
         target, reason = Status.NEEDS_REVIEW, "No evidence for this exact revision"
@@ -83,12 +106,14 @@ def finalize(job: VerificationJob) -> VerificationJob:
         target, reason = Status.REJECTED, "At least one recorded check failed"
     else:
         target, reason = Status.ACCEPTED, "All recorded checks passed"
-    return transition(job, target, reason)
+    return _apply_transition(job, target, reason)
 
 
 def invalidate_if_revision_changed(job: VerificationJob, current_revision: str) -> bool:
     if current_revision == job.revision:
         return False
+    if job.status is Status.NEEDS_REVIEW:
+        return True
     job.record_event("VERIFICATION_INVALIDATED", {
         "verified_revision": job.revision, "current_revision": current_revision
     })
