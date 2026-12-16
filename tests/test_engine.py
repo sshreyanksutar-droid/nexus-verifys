@@ -9,6 +9,12 @@ def make_job():
     return VerificationJob("demo-task", "abc123", ["all tests pass"])
 
 
+def move_to_verifying(job):
+    transition(job, Status.VALIDATING)
+    transition(job, Status.EXECUTING_TESTS)
+    transition(job, Status.VERIFYING)
+
+
 def test_passing_evidence_for_exact_revision_accepts():
     job = make_job()
     transition(job, Status.VALIDATING)
@@ -39,6 +45,32 @@ def test_evidence_for_another_revision_needs_review():
     assert job.status is Status.NEEDS_REVIEW
 
 
+@pytest.mark.parametrize("target", [Status.ACCEPTED, Status.REJECTED])
+def test_public_transition_cannot_set_final_result(target):
+    job = make_job()
+    move_to_verifying(job)
+    with pytest.raises(InvalidTransition, match="only be set by finalize"):
+        transition(job, target)
+
+
+@pytest.mark.parametrize("terminal", [
+    Status.ACCEPTED, Status.REJECTED, Status.BLOCKED,
+    Status.TIMED_OUT, Status.NEEDS_REVIEW,
+])
+def test_evidence_cannot_be_added_after_terminal_state(terminal):
+    job = make_job()
+    if terminal in {Status.ACCEPTED, Status.REJECTED}:
+        move_to_verifying(job)
+        record_evidence(job, "pytest", terminal is Status.ACCEPTED, "result", "abc123")
+        finalize(job)
+    else:
+        job.status = terminal
+    evidence_before = list(job.evidence)
+    with pytest.raises(InvalidTransition, match="terminal job"):
+        record_evidence(job, "pytest", True, "late evidence", "abc123")
+    assert job.evidence == evidence_before
+
+
 def test_illegal_transition_is_rejected():
     with pytest.raises(InvalidTransition):
         transition(make_job(), Status.ACCEPTED)
@@ -53,3 +85,8 @@ def test_changed_source_revision_invalidates_verification():
 def test_unchanged_source_revision_does_not_invalidate():
     job = make_job()
     assert invalidate_if_revision_changed(job, "abc123") is False
+
+
+def test_finalize_requires_verifying_state():
+    with pytest.raises(InvalidTransition, match="VERIFYING"):
+        finalize(make_job())
