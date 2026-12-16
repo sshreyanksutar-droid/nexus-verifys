@@ -90,3 +90,24 @@ def test_unchanged_source_revision_does_not_invalidate():
 def test_finalize_requires_verifying_state():
     with pytest.raises(InvalidTransition, match="VERIFYING"):
         finalize(make_job())
+
+
+def test_evidence_chain_detects_modified_record():
+    from nexus_verify.engine import verify_evidence_chain
+    job = make_job()
+    record_evidence(job, "pytest", True, "Passed", "abc123")
+    record_evidence(job, "lint", True, "Clean", "abc123")
+    assert verify_evidence_chain(job)["valid"] is True
+    job.evidence[0]["summary"] = "edited after recording"
+    result = verify_evidence_chain(job)
+    assert result["valid"] is False
+    assert result["invalid_index"] == 0
+
+
+def test_evidence_chain_detects_reordering():
+    from nexus_verify.engine import verify_evidence_chain
+    job = make_job()
+    record_evidence(job, "pytest", True, "Passed", "abc123")
+    record_evidence(job, "lint", True, "Clean", "abc123")
+    job.evidence.reverse()
+    assert verify_evidence_chain(job)["valid"] is False
