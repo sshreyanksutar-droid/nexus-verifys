@@ -67,7 +67,10 @@ def add_evidence(job_id: str, data: EvidenceInput):
     job = store.get(job_id)
     if job is None:
         raise HTTPException(404, "Job not found")
-    record_evidence(job, data.kind, data.passed, data.summary, data.revision)
+    try:
+        record_evidence(job, data.kind, data.passed, data.summary, data.revision)
+    except InvalidTransition as exc:
+        raise HTTPException(409, str(exc)) from exc
     store.save(job)
     return job
 
