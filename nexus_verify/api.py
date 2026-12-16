@@ -1,4 +1,6 @@
-from fastapi import FastAPI, HTTPException
+from collections import Counter
+
+from fastapi import FastAPI, HTTPException, Query
 from pydantic import BaseModel, Field
 from .engine import (
     VerificationJob, Status, InvalidTransition, transition,
@@ -6,7 +8,7 @@ from .engine import (
 )
 from .store import JobStore
 
-app = FastAPI(title="NEXUS Verify", version="0.1.0")
+app = FastAPI(title="NEXUS Verify", version="0.2.0")
 store = JobStore()
 
 
@@ -37,8 +39,21 @@ def create_job(data: CreateJob):
 
 
 @app.get("/jobs")
-def list_jobs():
-    return store.list()
+def list_jobs(
+    status: Status | None = None,
+    limit: int = Query(default=50, ge=1, le=200),
+    offset: int = Query(default=0, ge=0),
+):
+    jobs = store.list()
+    if status is not None:
+        jobs = [job for job in jobs if job.status is status]
+    total = len(jobs)
+    return {
+        "items": jobs[offset:offset + limit],
+        "total": total,
+        "limit": limit,
+        "offset": offset,
+    }
 
 
 @app.get("/jobs/{job_id}")
@@ -47,6 +62,32 @@ def get_job(job_id: str):
     if job is None:
         raise HTTPException(404, "Job not found")
     return job
+
+
+@app.get("/jobs/{job_id}/evidence")
+def get_job_evidence(job_id: str):
+    job = store.get(job_id)
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    return {"job_id": job.id, "revision": job.revision, "evidence": job.evidence}
+
+
+@app.get("/jobs/{job_id}/history")
+def get_job_history(job_id: str):
+    job = store.get(job_id)
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    return {"job_id": job.id, "history": job.history}
+
+
+@app.get("/summary")
+def get_summary():
+    jobs = store.list()
+    counts = Counter(job.status.value for job in jobs)
+    return {
+        "total": len(jobs),
+        "by_status": {status.value: counts.get(status.value, 0) for status in Status},
+    }
 
 
 @app.post("/jobs/{job_id}/transition")
