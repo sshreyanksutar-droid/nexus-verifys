@@ -8,6 +8,7 @@ NEXUS Verify is an evidence-backed verification service for AI-generated code. I
 - FastAPI endpoints for creating, inspecting, transitioning, and finalizing jobs.
 - SQLite persistence for jobs, evidence, and event history.
 - Evidence records bound to a revision identifier.
+- SHA-256 hash chaining across evidence records, with an API endpoint to detect record edits or reordering.
 - Revision-change invalidation.
 - Read-only evidence and event-history endpoints.
 - Paginated job listing with status filtering.
@@ -24,6 +25,7 @@ NEXUS Verify is an evidence-backed verification service for AI-generated code. I
 | GET | `/jobs?status=PROPOSED&limit=50&offset=0` | Filter and paginate jobs |
 | GET | `/jobs/{id}` | Retrieve a job |
 | GET | `/jobs/{id}/evidence` | Inspect recorded evidence |
+| GET | `/jobs/{id}/evidence/verify` | Verify the evidence hash chain and report its integrity status |
 | GET | `/jobs/{id}/history` | Inspect lifecycle event history |
 | POST | `/jobs/{id}/transition` | Apply a permitted non-final transition |
 | POST | `/jobs/{id}/evidence` | Record evidence |
@@ -53,4 +55,4 @@ uvicorn nexus_verify.api:app --reload
 
 Exceptional outcomes: `BLOCKED`, `TIMED_OUT`, and `NEEDS_REVIEW`.
 
-Acceptance requires passing evidence for the exact revision recorded by the job. A changed revision invalidates the prior result.
+Acceptance requires passing evidence for the exact revision recorded by the job. A changed revision invalidates the prior result. Evidence records include a SHA-256 hash linked to the previous record; the verification endpoint detects ordinary edits and reordering. This is tamper-evidence, not a digital signature or protection against an attacker who can rewrite the entire database and recompute every hash.
