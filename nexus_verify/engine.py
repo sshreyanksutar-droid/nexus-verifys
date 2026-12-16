@@ -1,4 +1,6 @@
 from dataclasses import dataclass, field
+import hashlib
+import json
 from datetime import datetime, timezone
 from enum import Enum
 from uuid import uuid4
@@ -84,6 +86,25 @@ def transition(job: VerificationJob, target: Status, reason: str = "") -> Verifi
     return _apply_transition(job, target, reason)
 
 
+def _evidence_digest(item: dict, previous_hash: str) -> str:
+    payload = {key: value for key, value in item.items() if key != "integrity_hash"}
+    canonical = json.dumps(payload, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(f"{previous_hash}:{canonical}".encode("utf-8")).hexdigest()
+
+
+def verify_evidence_chain(job: VerificationJob) -> dict:
+    previous_hash = "0" * 64
+    for index, item in enumerate(job.evidence):
+        expected = _evidence_digest(item, previous_hash)
+        if item.get("integrity_hash") != expected:
+            return {"valid": False, "checked": index, "invalid_index": index,
+                    "reason": "Evidence content or chain link does not match its hash",
+                    "head_hash": previous_hash}
+        previous_hash = expected
+    return {"valid": True, "checked": len(job.evidence), "invalid_index": None,
+            "reason": None, "head_hash": previous_hash}
+
+
 def record_evidence(job: VerificationJob, kind: str, passed: bool,
                     summary: str, revision: str) -> None:
     if job.status in TERMINAL_STATUSES:
@@ -92,6 +113,8 @@ def record_evidence(job: VerificationJob, kind: str, passed: bool,
         "kind": kind, "passed": passed, "summary": summary,
         "revision": revision, "recorded_at": utc_now(),
     }
+    previous_hash = job.evidence[-1].get("integrity_hash", "0" * 64) if job.evidence else "0" * 64
+    item["integrity_hash"] = _evidence_digest(item, previous_hash)
     job.evidence.append(item)
     job.record_event("EVIDENCE_RECORDED", item)
 
