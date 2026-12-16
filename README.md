@@ -9,7 +9,29 @@ NEXUS Verify is an evidence-backed verification service for AI-generated code. I
 - SQLite persistence for jobs, evidence, and event history.
 - Evidence records bound to a revision identifier.
 - Revision-change invalidation.
-- Unit tests for success, failure, illegal transitions, and stale evidence.
+- Read-only evidence and event-history endpoints.
+- Paginated job listing with status filtering.
+- Status summary endpoint for dashboards and monitoring.
+- Unit and API tests for success, failure, illegal transitions, stale evidence, and read APIs.
+- GitHub Actions workflow configured to run pytest on pushes and pull requests.
+
+## API overview
+
+| Method | Endpoint | Purpose |
+|---|---|---|
+| GET | `/health` | Health check |
+| POST | `/jobs` | Create a verification job |
+| GET | `/jobs?status=PROPOSED&limit=50&offset=0` | Filter and paginate jobs |
+| GET | `/jobs/{id}` | Retrieve a job |
+| GET | `/jobs/{id}/evidence` | Inspect recorded evidence |
+| GET | `/jobs/{id}/history` | Inspect lifecycle event history |
+| POST | `/jobs/{id}/transition` | Apply a permitted non-final transition |
+| POST | `/jobs/{id}/evidence` | Record evidence |
+| POST | `/jobs/{id}/finalize` | Finalize from evidence |
+| POST | `/jobs/{id}/check-revision` | Invalidate stale verification |
+| GET | `/summary` | Aggregate job counts by status |
+
+Interactive API documentation is available at `/docs` when the server is running.
 
 ## Security boundary
 
@@ -24,8 +46,6 @@ pip install -e ".[dev]"
 pytest
 uvicorn nexus_verify.api:app --reload
 ```
-
-Open http://127.0.0.1:8000/docs for the API.
 
 ## Lifecycle
 
