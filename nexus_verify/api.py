@@ -5,6 +5,7 @@ from pydantic import BaseModel, Field
 from .engine import (
     VerificationJob, Status, InvalidTransition, transition,
     record_evidence, finalize, invalidate_if_revision_changed,
+    verify_evidence_chain,
 )
 from .store import JobStore
 
@@ -70,6 +71,14 @@ def get_job_evidence(job_id: str):
     if job is None:
         raise HTTPException(404, "Job not found")
     return {"job_id": job.id, "revision": job.revision, "evidence": job.evidence}
+
+
+@app.get("/jobs/{job_id}/evidence/verify")
+def verify_job_evidence(job_id: str):
+    job = store.get(job_id)
+    if job is None:
+        raise HTTPException(404, "Job not found")
+    return {"job_id": job.id, **verify_evidence_chain(job)}
 
 
 @app.get("/jobs/{job_id}/history")
